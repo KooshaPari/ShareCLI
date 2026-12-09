@@ -218,7 +218,7 @@ jobs:
         # The deleted `.github/workflows/ci.yml` performed this install; it now
         # lives here. Pinned by SHA and deliberately NOT soft-failed, so a
         # broken install fails the job instead of silently skipping tests.
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: nextest
       - name: Build all targets
