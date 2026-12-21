@@ -94,7 +94,7 @@ opentelemetry-otlp = { version = "0.32", features = [
   "trace",
 ] }
 tracing-opentelemetry = "0.33"
-jsonwebtoken = { version = "11", features = ["use_pem", "rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["use_pem", "rust_crypto"] }
 
 [features]
 default = []
