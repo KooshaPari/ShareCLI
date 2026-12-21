@@ -93,7 +93,7 @@ opentelemetry-otlp = { version = "0.32", features = [
   "reqwest-rustls",
   "trace",
 ] }
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 jsonwebtoken = { version = "11", features = ["use_pem", "rust_crypto"] }
 
 [features]
