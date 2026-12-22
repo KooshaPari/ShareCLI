@@ -19,6 +19,10 @@ path = "src/main.rs"
 # which only exists on freedesktop desktops. On other targets the binary is a
 # no-op stub so `cargo build --workspace` stays green cross-platform.
 [target.'cfg(target_os = "linux")'.dependencies]
+# ksni 0.3.8 requires either `tokio` or `async-io` so its zbus runtime compiles;
+# tray-icon 0.25 already selects `ksni/async-io` in workspace builds, so both
+# `default-features = false` (avoiding duplicate ksni defaults) and an explicit
+# `async-io` feature are required to keep --workspace --all-targets building.
 ksni = { version = "0.3", default-features = false, features = [
   "blocking",
   "async-io",
