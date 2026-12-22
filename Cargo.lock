@@ -2867,7 +2867,6 @@ dependencies = [
  "futures-util",
  "pastey",
  "serde",
- "tokio",
  "zbus 5.19.0",
 ]
 
@@ -6163,7 +6162,6 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -7530,7 +7528,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_repr",
- "tokio",
  "tracing",
  "uds_windows",
  "uuid",
