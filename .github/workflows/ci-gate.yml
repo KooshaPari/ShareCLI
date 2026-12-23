@@ -218,7 +218,7 @@ jobs:
         # The deleted `.github/workflows/ci.yml` performed this install; it now
         # lives here. Pinned by SHA and deliberately NOT soft-failed, so a
         # broken install fails the job instead of silently skipping tests.
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: nextest
       - name: Build all targets
@@ -277,7 +277,7 @@ jobs:
         with:
           toolchain: 1.96.0
       - name: Cargo cache
-        uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926  # v2
         with:
           shared-key: ci-loom
       - name: Loom model (PoolIndex / RelaxedCounter)
@@ -306,7 +306,7 @@ jobs:
         with:
           version: 0.14.1
       - name: Cargo cache
-        uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926  # v2
         with:
           shared-key: ci-netblock
       - name: Netblock hermetic gate
