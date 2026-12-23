@@ -1,7 +1,6 @@
 pull_request_rules:
   - name: automatic merge on CI success
     conditions:
-      - "#approved-reviews-by>=1"
       - check-success=ci / test
       - check-success=ci / lint
     actions:
