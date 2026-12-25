@@ -88,7 +88,7 @@ sha2 = "0.11"
 opentelemetry = { version = "0.32", features = ["trace"] }
 # 0.32.1+ patches RustSec RUSTSEC-2026-* unbounded W3C Baggage allocation.
 opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio", "trace"] }
-opentelemetry-otlp = { version = "0.32", features = [
+opentelemetry-otlp = { version = "0.33", features = [
   "http-proto",
   "reqwest-rustls",
   "trace",
