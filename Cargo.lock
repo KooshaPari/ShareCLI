@@ -1789,7 +1789,7 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
 name = "fuse-smoke-runner"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1914,7 +1914,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-tools"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "harness-native"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5291,7 +5291,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5352,7 +5352,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -5366,7 +5366,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-ffi"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -5380,7 +5380,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-fleet"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -5397,7 +5397,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-fuse"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "fuser",
@@ -5415,7 +5415,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-ipc"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5442,7 +5442,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-mesh"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -5455,7 +5455,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-session"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -5469,14 +5469,14 @@ dependencies = [
 
 [[package]]
 name = "sharecli-sync"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "loom",
 ]
 
 [[package]]
 name = "sharecli-thermal-tui"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -5491,7 +5491,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-tray-linux"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -5504,7 +5504,7 @@ dependencies = [
 
 [[package]]
 name = "sharecli-tray-windows"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5650,7 +5650,7 @@ dependencies = [
 
 [[package]]
 name = "spawn-core-sys"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
 ]
