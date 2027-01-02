@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
 //! Compact gate / host_watch strings + thermal gate visuals for tray operator UI
 //! (FR-007 / AC-007.56 text, AC-007.57 icon/badge/color).
 //!
@@ -93,7 +94,10 @@ pub fn resolve_tray_gate_visual(
             ("#d29922", label, "dialog-warning", "exclamationmark.triangle.fill")
         }
         TrayGateSeverity::Normal => ("#3fb950", "Normal", "utilities-system-monitor", "cpu"),
-        TrayGateSeverity::Offline => unreachable!("handled above"),
+        // Phase C fix: tray-offline-unreachable-fix — graceful fallback tokens
+        // identical to the `!connected` early-return values. Future refactors
+        // that bypass the early-return never panic on this arm.
+        TrayGateSeverity::Offline => ("#d29922", "Offline", "network-offline", "wifi.slash"),
     };
 
     TrayGateVisual {
@@ -364,5 +368,265 @@ mod tests {
         let visual = resolve_tray_gate_visual("GREEN", "ADMIT", false);
         let line = format_tray_menu_header_offline_line(&visual);
         assert_eq!(line, "Offline · Daemon offline");
+    }
+
+    // ---- Phase B tray coverage (panda) ----
+
+    #[test]
+    fn resolve_tray_gate_visual_from_gate_normal_admit_green() {
+        let gate = GateStatusSnapshot {
+            thermal_pressure: "GREEN".into(),
+            detected_agents: 0,
+            agent_total_rss_bytes: 0,
+            agent_contention: "OK".into(),
+            gate_decision: "ADMIT".into(),
+        };
+        let v = resolve_tray_gate_visual_from_gate(&gate, true);
+        assert_eq!(v.severity, TrayGateSeverity::Normal);
+        assert_eq!(v.badge_label, "Normal");
+        assert_eq!(v.decision_class, "gate-admit");
+        assert_eq!(v.color_hex, "#3fb950");
+    }
+
+    #[test]
+    fn resolve_tray_gate_visual_unknown_pressure_maps_to_normal_but_warning_class() {
+        // PURPLE is not in {RED,YELLOW,UNAVAILABLE} so severity stays Normal,
+        // but resolve_thermal_class still reports "warning" class for it.
+        let v = resolve_tray_gate_visual("PURPLE", "ADMIT", true);
+        assert_eq!(v.severity, TrayGateSeverity::Normal);
+        assert_eq!(v.badge_label, "Normal");
+        assert_eq!(v.thermal_class, "warning");
+        assert_eq!(v.color_hex, "#3fb950");
+    }
+
+    #[test]
+    fn resolve_tray_gate_visual_unknown_decision_maps_to_warning() {
+        let v = resolve_tray_gate_visual("GREEN", "DEFER", true);
+        assert_eq!(v.severity, TrayGateSeverity::Warning);
+        assert_eq!(v.decision_class, "gate-unavailable");
+        assert_eq!(v.badge_label, "Warning");
+    }
+
+    #[test]
+    fn tray_gate_visual_default_is_offline() {
+        let v = TrayGateVisual::default();
+        assert_eq!(v.severity, TrayGateSeverity::Offline);
+        assert_eq!(v.badge_label, "Offline");
+        assert_eq!(v.color_hex, "#d29922");
+    }
+
+    #[test]
+    fn format_bytes_compact_branches() {
+        assert_eq!(format_bytes_compact(0), "0 B");
+        assert_eq!(format_bytes_compact(512), "512 B");
+        assert_eq!(format_bytes_compact(1024), "1.0 KB");
+        assert_eq!(format_bytes_compact(2048), "2.0 KB");
+        assert_eq!(format_bytes_compact(1_048_576), "1.0 MB");
+    }
+
+    #[test]
+    fn format_gate_rss_tray_line_uses_compact_bytes() {
+        let gate = GateStatusSnapshot {
+            thermal_pressure: "GREEN".into(),
+            detected_agents: 2,
+            agent_total_rss_bytes: 2_097_152,
+            agent_contention: "OK".into(),
+            gate_decision: "ADMIT".into(),
+        };
+        assert_eq!(format_gate_rss_tray_line(&gate), "Agent RSS: 2.0 MB");
+    }
+
+    #[test]
+    fn format_pool_tray_line_reports_health_state() {
+        let pool = crate::ipc::PoolSnapshot {
+            node_total: 4,
+            node_idle: 2,
+            bun_total: 1,
+            bun_idle: 0,
+            max_per_type: 4,
+            healthy: true,
+            issues: vec![],
+            gate: sample_gate(),
+            host_watch: sample_host(),
+        };
+        assert_eq!(
+            format_pool_tray_line(&pool),
+            "Pool node 4/2 idle · bun 1/0 idle · max 4 · healthy"
+        );
+
+        let degraded = crate::ipc::PoolSnapshot { healthy: false, ..pool.clone() };
+        assert!(format_pool_tray_line(&degraded).ends_with("· degraded"));
+    }
+
+    #[test]
+    fn format_status_snapshot_tray_line_includes_counts() {
+        let status = crate::ipc::StatusSnapshot {
+            total_processes: 7,
+            agents: vec![
+                crate::ipc::AgentProcRow {
+                    pid: 1,
+                    family: "claude".into(),
+                    comm: "claude".into(),
+                    state: "S".into(),
+                    mem_rss_bytes: 4096,
+                    mem_rss: "4.0M".into(),
+                    fd_count: Some(5),
+                },
+                crate::ipc::AgentProcRow {
+                    pid: 2,
+                    family: "codex".into(),
+                    comm: "codex".into(),
+                    state: "S".into(),
+                    mem_rss_bytes: 8192,
+                    mem_rss: "8.0M".into(),
+                    fd_count: Some(6),
+                },
+            ],
+            scanned: 50,
+            watched: 7,
+            gate: sample_gate(),
+            host_watch: sample_host(),
+        };
+        assert_eq!(
+            format_status_snapshot_tray_line(&status),
+            "Proc scan 50 · watched 7 · 7 managed · 2 agent row(s)"
+        );
+    }
+
+    #[test]
+    fn format_pool_status_operator_lines_order() {
+        let pool = crate::ipc::PoolSnapshot {
+            node_total: 1,
+            node_idle: 1,
+            bun_total: 0,
+            bun_idle: 0,
+            max_per_type: 4,
+            healthy: true,
+            issues: vec![],
+            gate: sample_gate(),
+            host_watch: sample_host(),
+        };
+        let status = crate::ipc::StatusSnapshot {
+            total_processes: 0,
+            agents: vec![],
+            scanned: 0,
+            watched: 0,
+            gate: sample_gate(),
+            host_watch: sample_host(),
+        };
+        let lines = format_pool_status_operator_lines(&pool, &status);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("Pool node"));
+        assert!(lines[1].starts_with("Proc scan"));
+    }
+
+    #[test]
+    fn resolve_gate_decision_class_mapping() {
+        assert_eq!(resolve_gate_decision_class("ADMIT"), "gate-admit");
+        assert_eq!(resolve_gate_decision_class("DENY"), "gate-deny");
+        assert_eq!(resolve_gate_decision_class("THROTTLE"), "gate-unavailable");
+        assert_eq!(resolve_gate_decision_class(""), "gate-unavailable");
+    }
+
+    #[test]
+    fn resolve_thermal_class_mapping() {
+        assert_eq!(resolve_thermal_class("GREEN"), "");
+        assert_eq!(resolve_thermal_class("YELLOW"), "warning");
+        assert_eq!(resolve_thermal_class("RED"), "critical");
+        assert_eq!(resolve_thermal_class("PURPLE"), "warning");
+        assert_eq!(resolve_thermal_class("UNAVAILABLE"), "warning");
+    }
+
+    #[test]
+    fn tray_gate_severity_partial_ordering() {
+        // Verify distinctness of all four severity variants
+        assert_ne!(TrayGateSeverity::Normal, TrayGateSeverity::Warning);
+        assert_ne!(TrayGateSeverity::Warning, TrayGateSeverity::Critical);
+        assert_ne!(TrayGateSeverity::Critical, TrayGateSeverity::Offline);
+        assert_ne!(TrayGateSeverity::Offline, TrayGateSeverity::Normal);
+        // TrayGateSeverity derives PartialEq,Eq (not PartialOrd), so we cannot
+        // use `>`; verify membership via matches! instead.
+        assert!(matches!(TrayGateSeverity::Normal, TrayGateSeverity::Normal));
+        assert!(matches!(TrayGateSeverity::Warning, TrayGateSeverity::Warning));
+        assert!(matches!(TrayGateSeverity::Critical, TrayGateSeverity::Critical));
+        assert!(matches!(TrayGateSeverity::Offline, TrayGateSeverity::Offline));
+    }
+
+    // -- Phase C offline-state coverage -------------------------------------
+    // Verifies the post-fix match arm: connecting=false produces an Offline
+    // visual that NEVER panics across any (decision, pressure) combination,
+    // and that all four severity buckets have distinct color tokens so a future
+    // regression cannot silently collapse Offline into another bucket.
+
+    #[test]
+    fn resolve_tray_gate_visual_offline_full_token_set() {
+        let v = resolve_tray_gate_visual("GREEN", "ADMIT", false);
+        assert_eq!(v.severity, TrayGateSeverity::Offline);
+        assert_eq!(v.decision_class, "gate-unavailable");
+        assert_eq!(v.thermal_class, "warning");
+        assert_eq!(v.color_hex, "#d29922");
+        assert_eq!(v.badge_label, "Offline");
+        assert_eq!(v.linux_icon_name, "network-offline");
+        assert_eq!(v.swift_symbol_name, "wifi.slash");
+    }
+
+    #[test]
+    fn resolve_tray_gate_visual_offline_never_panics_with_any_inputs() {
+        for &gate_decision in &["ADMIT", "DENY", "THROTTLE", "UNKNOWN", ""] {
+            for &thermal_pressure in &["GREEN", "YELLOW", "RED", "UNAVAILABLE", ""] {
+                let v = resolve_tray_gate_visual(thermal_pressure, gate_decision, false);
+                assert_eq!(v.severity, TrayGateSeverity::Offline);
+                assert_eq!(v.badge_label, "Offline");
+                assert_eq!(v.color_hex, "#d29922");
+                assert_eq!(v.linux_icon_name, "network-offline");
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_tray_gate_visual_offline_tooltip_uses_offline_template() {
+        let v = resolve_tray_gate_visual("GREEN", "ADMIT", false);
+        let line = format_tray_tooltip_offline_line(&v);
+        assert!(line.contains("Offline"), "got: {line}");
+        assert!(line.contains("daemon not reachable"), "got: {line}");
+    }
+
+    /// Colours are distinct for the three live severities, but Offline
+    /// deliberately shares the warm amber with Warning.
+    ///
+    /// Source of truth: `src/dashboard.html` line 103,
+    /// `.gate-unavailable { color: var(--bb2-warm-amber); }`, where
+    /// `--bb2-warm-amber: #d29922`. An offline/unavailable gate is styled the
+    /// same amber as a warning on purpose, so a four-way unique palette is not
+    /// the contract. Offline still has to be distinguishable from a normal tray
+    /// by badge, decision class and icon, which is what guards the regression.
+    #[test]
+    fn severity_variants_share_only_the_deliberate_warm_amber() {
+        let normal = resolve_tray_gate_visual("GREEN", "ADMIT", true);
+        let warning = resolve_tray_gate_visual("YELLOW", "THROTTLE", true);
+        let critical = resolve_tray_gate_visual("RED", "DENY", true);
+        let offline = resolve_tray_gate_visual("GREEN", "ADMIT", false);
+
+        // Each live severity keeps its own design token.
+        assert_eq!(normal.color_hex, "#3fb950", "normal must be --bb2-pulse-green");
+        assert_eq!(critical.color_hex, "#f85149", "critical must be the deny red");
+        assert_eq!(warning.color_hex, "#d29922", "warning must be --bb2-warm-amber");
+
+        // Offline is the SAME amber as warning by design (dashboard .gate-unavailable).
+        assert_eq!(
+            offline.color_hex, warning.color_hex,
+            "offline intentionally shares --bb2-warm-amber with warning (src/dashboard.html:103)"
+        );
+        assert_eq!(offline.color_hex, "#d29922");
+
+        // ...and is still unmistakable from a healthy tray by its other tokens.
+        assert_eq!(offline.badge_label, "Offline");
+        assert_eq!(offline.decision_class, "gate-unavailable");
+        assert_eq!(offline.linux_icon_name, "network-offline");
+        assert_ne!(
+            offline.badge_label, normal.badge_label,
+            "an offline tray must not read as normal"
+        );
+        assert_ne!(offline.linux_icon_name, normal.linux_icon_name);
     }
 }

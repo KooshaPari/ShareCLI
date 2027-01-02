@@ -1,13 +1,32 @@
 ###############################################################################
 # Cross-platform CI (C07 L69 — score 3)
 #
-# Advisory matrix that validates the build on targets beyond ubuntu-latest:
+# Hard-gate matrix that validates the build on targets beyond ubuntu-latest:
 #   - ubuntu-latest + macos-latest + windows-latest (full surface: build+test)
 #   - FreeBSD (cross-compiled via cross-rs, no tests — link-only)
-#   - wasm32-unknown-unknown (link-only, no tests)
 #   - x86_64-unknown-linux-musl (build+test via cross-rs)
 #
-# continue-on-error: true — this is a signal workflow, not a hard gate.
+# Hard gates since PR #1047: no job is soft-failed (no `continue-on-error`), so a red
+# cell blocks.
+#
+# wasm32-unknown-unknown is intentionally NOT a build target here. No workspace
+# crate is wasm-compatible today: sharecli-core pulls tokio (mio) and process
+# spawn, and nothing is `cfg(target_arch = "wasm32")`-gated, so a full-workspace
+# wasm build can never pass (mio has no wasm backend). This is recorded, not
+# masked: see docs/ops/portability-freebsd-wasm.md. Re-add only after the
+# process/network modules are cfg-gated and a real wasm-safe subset exists.
+#
+# sharecli-tray-windows declares the `tray-icon` libappindicator feature
+# unconditionally, which resolves gtk-sys -> glib-sys on Linux. It is a Windows
+# tray crate, so it is excluded from the musl/FreeBSD builds (a static musl /
+# FreeBSD link cannot use the Ubuntu GTK stack). On ubuntu-latest the GTK/glib
+# development packages are installed instead, because there it IS a real glib
+# target.
+#
+# All Unix targets require Zig 0.14.1: crates/spawn-core-sys/build.rs shells out
+# to `zig build` (Linux) / `zig build-obj` (macOS) to produce libspawn_core.a.
+# Windows uses the pure-Rust stub, so it needs no Zig. Every non-Windows job
+# installs the same pinned Zig version used by ci-gate.yml.
 ###############################################################################
 
 name: Cross-Platform
@@ -36,7 +55,6 @@ jobs:
   native:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -51,11 +69,50 @@ jobs:
         with:
           toolchain: stable
 
+      # spawn-core-sys (transitively brought in by the workspace) needs a zig
+      # binary on every non-Windows runner, including macOS. Without it the
+      # build stops at `zig build-obj: No such file or directory`.
+      - name: Setup Zig
+        if: runner.os != 'Windows'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.14.1
+
+      # tray-icon/libappindicator (via sharecli-tray-windows, a workspace
+      # member) makes glib-sys and gtk-sys part of the graph, so the runner
+      # needs the GLib/Gtk development headers and pkg-config. Same package
+      # list release.yml already installs.
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev libgtk-3-dev libxdo-dev pkg-config
+
+      - name: Export macOS SDK for Zig libc
+        if: runner.os == 'macOS'
+        run: echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+
       - name: Cargo cache
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32  # v2
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026  # v2
+
+      - name: Setup Zig (spawn-core-sys build dependency)
+        if: runner.os != 'Windows'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29  # v2
+        with:
+          version: 0.14.1
+
+      - name: Install GTK/glib system deps (Linux --all-features tray build)
+        # --all-features selects tray-icon/libappindicator, whose build scripts
+        # need pkg-config + glib-2.0.pc + gtk-3 on a real Linux target.
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libglib2.0-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev
 
       - name: Build
-        run: cargo build --workspace --all-features --locked 2>&1 | tail -5
+        shell: bash
+        run: |
+          cargo build --workspace --all-features --locked 2>&1 | tail -5
 
       - name: Test (lib)
         run: cargo test --workspace --lib --no-fail-fast
@@ -66,7 +123,6 @@ jobs:
   cross:
     name: cross / ${{ matrix.target }}
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -76,8 +132,6 @@ jobs:
             use-cross: false
           - target: x86_64-unknown-freebsd
             use-cross: true
-          - target: wasm32-unknown-unknown
-            use-cross: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -94,17 +148,50 @@ jobs:
         # so 'cargo build --target' can find std/core.
         run: rustup target add ${{ matrix.target }}
 
+      # glib-sys/gtk-sys build scripts run pkg-config; without the dev
+      # packages they fail with "failed to run custom build command for
+      # glib-sys v0.18.1". Matches release.yml's Linux package list.
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev libgtk-3-dev libxdo-dev pkg-config
+
+      - name: Setup Zig (spawn-core-sys build dependency)
+        # Required by the native musl build (use-cross=false). For FreeBSD the
+        # build runs inside the cross-rs container, which gets Zig via
+        # .github/cross-freebsd.toml; the host install is harmless there.
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29  # v2
+        with:
+          version: 0.14.1
+
+      - name: Install musl tools (musl target C deps)
+        # aws-lc-sys compiles C/asm and the cc crate looks for
+        # `x86_64-linux-musl-gcc`; musl-tools provides `musl-gcc`, wired via CC_*.
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Install cross (FreeBSD)
         if: matrix.use-cross
         run: cargo install cross --locked
 
       - name: Build (cross)
+        # Exclude the Windows tray crate: its libappindicator feature resolves
+        # GTK/glib, which cannot be satisfied in a musl/FreeBSD static link.
         if: matrix.use-cross
-        run: cross build --target ${{ matrix.target }} --workspace --all-features
+        env:
+          CROSS_CONFIG: .github/cross-freebsd.toml
+        run: cross build --target ${{ matrix.target }} --workspace --exclude sharecli-tray-windows --all-features
 
       - name: Build (native)
+        # Exclude the Windows tray crate: its libappindicator feature resolves
+        # GTK/glib, which cannot be satisfied in a musl static link. Excluding
+        # it also means pkg-config never has to answer for the foreign musl
+        # target, so the cross-answer override is deliberately not set here.
         if: "!matrix.use-cross"
-        run: cargo build --target ${{ matrix.target }} --workspace --all-features --locked
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
+        run: cargo build --target ${{ matrix.target }} --workspace --exclude sharecli-tray-windows --all-features --locked
 
       - name: Summary
         run: |
@@ -116,7 +203,6 @@ jobs:
   musl-test:
     name: musl-test (x86_64-unknown-linux-musl)
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -129,15 +215,31 @@ jobs:
           targets: x86_64-unknown-linux-musl
 
       - name: Install musl-tools
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        # sharecli-tray-windows, the only crate that pulls glib-sys/gtk-sys, is
+        # excluded from the musl rows, so only the musl C toolchain is needed.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools libglib2.0-dev libgtk-3-dev libxdo-dev pkg-config
 
       - name: Install target on active toolchain
         # rust-toolchain.toml pins 1.96.0, not the action's 'stable'.
         # Add musl to the resolved toolchain.
         run: rustup target add x86_64-unknown-linux-musl
 
+      - name: Setup Zig (spawn-core-sys build dependency)
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29  # v2
+        with:
+          version: 0.14.1
+
       - name: Test (lib, musl)
-        run: cargo test --workspace --lib --target x86_64-unknown-linux-musl --no-fail-fast
+        # Exclude the Windows tray crate: its libappindicator feature resolves
+        # GTK/glib, which cannot be satisfied in a musl static link. The
+        # pkg-config cross-answer override is not set either: the excluded
+        # crate was the only consumer of the host pkg-config answers.
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
+        run: cargo test --workspace --exclude sharecli-tray-windows --lib --target x86_64-unknown-linux-musl --no-fail-fast
 
       - name: Summary
         run: |
